@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="若初通信与信号交互实验室：在浏览器里实时调节噪声、多径与相位偏移观测星座图、眼图、频谱与误码率，并支持 FIR/IIR 数字滤波器设计与 FPGA 定点量化导出。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081220'/%3E%3Cpath d='M10 33h10l6-17 11 32 8-22 5 7h4' fill='none' stroke='%2338bdf8' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <title>若初通信与信号交互实验室 · Ruochu Lab</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">Ψ</div>
+      <div>
+        <h1>若初通信与信号交互实验室</h1>
+        <p>浏览器端实时基带调制信道与数字滤波器工作台</p>
+      </div>
+    </div>
+
+    <nav class="tabs" aria-label="实验台切换">
+      <button id="tab-modem" class="tab-btn active" type="button">数字调制与信道仿真</button>
+      <button id="tab-filter" class="tab-btn" type="button">数字滤波器与定点量化</button>
+    </nav>
+
+    <div class="top-actions">
+      <button id="btn-pause" class="btn btn-primary" type="button">⏸ 冻结单帧</button>
+      <button id="btn-export" class="btn" type="button">导出星座 CSV</button>
+    </div>
+  </header>
+
+  <!-- ==================== 实验台 1：数字调制与信道 ==================== -->
+  <section id="bench-modem" class="bench" aria-label="数字调制与信道仿真台">
+    <aside class="controls-card">
+      <div>
+        <div class="sec-title">调制制式（格雷码功率归一化）</div>
+        <div class="chip-grid-5" id="scheme-btns">
+          <button class="chip" data-scheme="BPSK" type="button">BPSK</button>
+          <button class="chip" data-scheme="QPSK" type="button">QPSK</button>
+          <button class="chip" data-scheme="8PSK" type="button">8PSK</button>
+          <button class="chip active" data-scheme="16QAM" type="button">16QAM</button>
+          <button class="chip" data-scheme="64QAM" type="button">64QAM</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">信道前向纠错编码（FEC）</div>
+        <div class="chip-stack" id="fec-btns">
+          <button class="chip active" data-fec="none" type="button">无纠错（直通）</button>
+          <button class="chip" data-fec="hamming74" type="button">(7,4) 系统汉明码</button>
+          <button class="chip" data-fec="conv_viterbi" type="button">卷积码 + 维特比译码 (R=1/2)</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">典型信道一键预设</div>
+        <div class="chip-grid" id="preset-btns">
+          <button class="chip" data-preset="clean" type="button">理想清晰信道</button>
+          <button class="chip" data-preset="noisy64" type="button">64QAM 临界噪声</button>
+          <button class="chip" data-preset="multipath" type="button">两径反射串扰</button>
+          <button class="chip" data-preset="carrier" type="button">载波相偏旋转</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">物理信道与脉冲成形参数</div>
+
+        <label class="slider-row">
+          <span>每比特信噪比 Eb/N0 <strong id="val-snr">13.0 dB</strong></span>
+          <input id="sl-snr" type="range" min="-2" max="26" step="0.5" value="13" />
+        </label>
+
+        <label class="slider-row">
+          <span>根升余弦滚降系数 α <strong id="val-alpha">0.35</strong></span>
+          <input id="sl-alpha" type="range" min="0.10" max="1.00" step="0.05" value="0.35" />
+        </label>
+
+        <label class="slider-row">
+          <span>载波固定相位偏差 Δθ <strong id="val-phase">+0°</strong></span>
+          <input id="sl-phase" type="range" min="-45" max="45" step="1" value="0" />
+        </label>
+
+        <label class="slider-row">
+          <span>载波慢频偏（每百符号旋角） <strong id="val-drift">0°</strong></span>
+          <input id="sl-drift" type="range" min="0" max="40" step="1" value="0" />
+        </label>
+
+        <label class="slider-row">
+          <span>多径反射回波强度 <strong id="val-echo">0.00</strong></span>
+          <input id="sl-echo" type="range" min="0" max="0.55" step="0.01" value="0" />
+        </label>
+
+        <label class="slider-row">
+          <span>接收抽样定时偏差 <strong id="val-timing">+0.00 T</strong></span>
+          <input id="sl-timing" type="range" min="-0.45" max="0.45" step="0.01" value="0" />
+        </label>
+
+        <label class="toggle-row">
+          <input id="chk-pll" type="checkbox" />
+          <span>开启接收端载波相位跟踪环（自动纠正旋角）</span>
+        </label>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <div class="metrics-bar">
+        <div class="metric-box">
+          <span>当前帧实测误比特率（BER）</span>
+          <strong id="stat-ber-meas">0</strong>
+        </div>
+        <div class="metric-box">
+          <span>高斯白噪声理论误比特率</span>
+          <strong id="stat-ber-theory">0</strong>
+        </div>
+        <div class="metric-box">
+          <span>误差矢量幅度（EVM）</span>
+          <strong id="stat-evm">0.0%</strong>
+        </div>
+        <div class="metric-box">
+          <span>滚降成形理论频谱效率</span>
+          <strong id="stat-eff">2.96 bit/s/Hz</strong>
+        </div>
+      </div>
+
+      <div class="plots-grid">
+        <div class="plot-card">
+          <div class="plot-head">
+            <h3>正交星座图（I/Q Constellation）</h3>
+            <small>黄十字为格雷码理想点，蓝点为匹配滤波抽样值</small>
+          </div>
+          <canvas id="cv-constellation" class="plot-canvas"></canvas>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-head">
+            <h3>同相支路眼图（2 符号周期叠绘）</h3>
+            <small>观察滚降系数、多径与抽样偏差对眼高张开度的影响</small>
+          </div>
+          <canvas id="cv-eye" class="plot-canvas"></canvas>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-head">
+            <h3>基带功率谱密度（Welch 平均频谱）</h3>
+            <small>黄框标注根升余弦主瓣带宽 ±(1+α)/2 符号率</small>
+          </div>
+          <canvas id="cv-psd" class="plot-canvas"></canvas>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-head">
+            <h3>误比特率曲线（理论 erfc 与实测对比）</h3>
+            <small>白圈为纯白噪声理论点，红点为当前综合损伤实测点</small>
+          </div>
+          <canvas id="cv-ber" class="plot-canvas"></canvas>
+        </div>
+      </div>
+
+      <div class="payload-card">
+        <div class="payload-main">
+          <div class="fec-compare-bar" id="fec-compare-bar">
+            <span class="fec-compare-label">信道纠错对比</span>
+            <strong id="rx-fec-compare">信道原始误码 0 处 → 直通未编码残余 0 处（码率 1）</strong>
+          </div>
+          <div class="payload-text">
+            <div class="payload-col">
+              <label for="tx-text-in"><span>发射端文本（实时编码进上方信道）</span></label>
+              <textarea id="tx-text-in" rows="2">若初通信实验室：把文字编成比特流送进带噪信道，拉低信噪比就能看到误码！</textarea>
+            </div>
+            <div class="payload-col">
+              <label><span>接收端解调与纠错还原结果</span><span id="rx-text-meta" class="tag-ok">接收无误码</span></label>
+              <div id="rx-text-out" class="rx-box"></div>
+            </div>
+          </div>
+        </div>
+        <div class="bitmap-pair">
+          <div class="bitmap-item">
+            <canvas id="cv-bitmap-tx"></canvas>
+            <span>发射芯片图</span>
+          </div>
+          <div class="bitmap-item">
+            <canvas id="cv-bitmap-rx"></canvas>
+            <span id="rx-bitmap-caption">解调图（红=错位）</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 实验台 2：数字滤波器与定点量化 ==================== -->
+  <section id="bench-filter" class="bench" aria-label="数字滤波器与定点量化台" hidden>
+    <aside class="controls-card">
+      <div>
+        <div class="sec-title">滤波器结构</div>
+        <div class="chip-grid" id="f-arch-btns">
+          <button class="chip active" data-arch="fir" type="button">FIR 线性相位</button>
+          <button class="chip" data-arch="iir" type="button">IIR 巴特沃斯</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">通带类型</div>
+        <div class="chip-grid" id="f-mode-btns">
+          <button class="chip active" data-mode="lowpass" type="button">低通</button>
+          <button class="chip" data-mode="highpass" type="button">高通</button>
+          <button class="chip" data-mode="bandpass" type="button">带通</button>
+          <button class="chip" data-mode="bandstop" type="button">带阻陷波</button>
+        </div>
+      </div>
+
+      <div id="fir-only-controls">
+        <div class="sec-title">FIR 窗函数与阶数</div>
+        <div class="chip-grid" id="f-win-btns" style="margin-bottom:8px;">
+          <button class="chip active" data-win="hamming" type="button">海明窗</button>
+          <button class="chip" data-win="hann" type="button">汉宁窗</button>
+          <button class="chip" data-win="blackman" type="button">布莱克曼</button>
+          <button class="chip" data-win="rect" type="button">矩形窗</button>
+        </div>
+        <label class="slider-row">
+          <span>FIR 滤波器阶数 <strong id="val-fir-order">48 阶</strong></span>
+          <input id="sl-fir-order" type="range" min="8" max="128" step="2" value="48" />
+        </label>
+      </div>
+
+      <div id="iir-only-controls" hidden>
+        <div class="sec-title">IIR 级联阶数</div>
+        <label class="slider-row">
+          <span>巴特沃斯双二阶节数 <strong id="val-iir-stages">4 阶 (2 节)</strong></span>
+          <input id="sl-iir-stages" type="range" min="1" max="5" step="1" value="2" />
+        </label>
+      </div>
+
+      <div>
+        <div class="sec-title">截止频率（采样率 8000 Hz）</div>
+        <label class="slider-row">
+          <span>截止频率 fc1 <strong id="val-fc1">1100 Hz</strong></span>
+          <input id="sl-fc1" type="range" min="120" max="3600" step="20" value="1100" />
+        </label>
+        <label class="slider-row" id="fc2-row" hidden>
+          <span>第二截止频率 fc2 <strong id="val-fc2">2400 Hz</strong></span>
+          <input id="sl-fc2" type="range" min="200" max="3800" step="20" value="2400" />
+        </label>
+      </div>
+
+      <div>
+        <div class="sec-title">FPGA 系数有符号定点量化模拟</div>
+        <div class="chip-grid" id="f-quant-btns">
+          <button class="chip active" data-qbits="0" type="button">浮点不量化</button>
+          <button class="chip" data-qbits="16" type="button">16 位定点</button>
+          <button class="chip" data-qbits="12" type="button">12 位定点</button>
+          <button class="chip" data-qbits="8" type="button">8 位极限</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">测试信号源与窄带干扰</div>
+        <div class="chip-grid-3" id="f-source-btns" style="margin-bottom:8px;">
+          <button class="chip active" data-source="multi" type="button">双音信号</button>
+          <button class="chip" data-source="square" type="button">350Hz 方波</button>
+          <button class="chip" data-source="chirp" type="button">扫频信号</button>
+        </div>
+        <label class="slider-row">
+          <span>单频干扰频率 <strong id="val-int-freq">2500 Hz</strong></span>
+          <input id="sl-int-freq" type="range" min="100" max="3800" step="25" value="2500" />
+        </label>
+        <label class="slider-row">
+          <span>单频干扰幅度 <strong id="val-int-amp">0.65</strong></span>
+          <input id="sl-int-amp" type="range" min="0" max="1.2" step="0.05" value="0.65" />
+        </label>
+        <label class="slider-row">
+          <span>背景白噪声幅度 <strong id="val-f-noise">0.22</strong></span>
+          <input id="sl-f-noise" type="range" min="0" max="0.8" step="0.02" value="0.22" />
+        </label>
+        <button id="btn-mic" class="btn" type="button" style="width:100%;margin-top:4px;">接入麦克风实测</button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <div class="metrics-bar">
+        <div class="metric-box">
+          <span>当前滤波器规格</span>
+          <strong id="f-stat-desc">49 抽头 FIR</strong>
+        </div>
+        <div class="metric-box">
+          <span>干扰频点实测增益</span>
+          <strong id="f-stat-atten">-52.0 dB</strong>
+        </div>
+        <div class="metric-box">
+          <span>系数量化精度</span>
+          <strong id="f-stat-quant">64 位双精度浮点</strong>
+        </div>
+        <div class="metric-box">
+          <span>系统稳定性诊断</span>
+          <strong id="f-stat-stable">恒稳定</strong>
+        </div>
+      </div>
+
+      <div class="plots-grid">
+        <div class="plot-card">
+          <div class="plot-head">
+            <h3>幅频响应曲线 |H(e^jω)| (dB)</h3>
+            <small>开启定点量化后可对比浮点与硬件定点阻带恶化</small>
+          </div>
+          <canvas id="cv-f-mag" class="plot-canvas"></canvas>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-head">
+            <h3>冲激抽头 h[n] / Z 平面零极点图</h3>
+            <small>FIR 模式可点右上角一键导出 Verilog 定点参数表</small>
+          </div>
+          <canvas id="cv-f-struct" class="plot-canvas"></canvas>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-head">
+            <h3>时域双踪示波器</h3>
+            <small>灰线为含干扰输入信号，绿线为实时滤波输出</small>
+          </div>
+          <canvas id="cv-f-scope" class="plot-canvas"></canvas>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-head">
+            <h3>输入与输出实时 FFT 频谱对比</h3>
+            <small>直观观察干扰尖峰与带外噪声被压制的过程</small>
+          </div>
+          <canvas id="cv-f-spec" class="plot-canvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "ruochu-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/dsp.test.mjs test/fec.test.mjs",
+    "preview": "node serve.mjs"
+  }
+}
