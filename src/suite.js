@@ -50,6 +50,20 @@ export const LAB_SUITE = [
     port: 4191,
     url: 'https://ruochuawa.github.io/ruochu-spice/',
   },
+  {
+    id: 'ruochu-cpu',
+    title: 'RISC-V 五级流水线 CPU 沙盒',
+    short: 'RISC-V CPU',
+    port: 4192,
+    url: 'https://ruochuawa.github.io/ruochu-cpu/',
+  },
+  {
+    id: 'ruochu-power',
+    title: '电力电子与开关电源实时沙盒',
+    short: '电力电子',
+    port: 4193,
+    url: 'https://ruochuawa.github.io/ruochu-power/',
+  },
 ];
 
 export const FROM_LABELS = {

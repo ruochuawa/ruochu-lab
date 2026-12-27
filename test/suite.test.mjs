@@ -5,7 +5,7 @@ import { LAB_SUITE, buildLabUrl, parseLabHandoff } from '../src/suite.js';
 test('LAB_SUITE 首站是 ruochu-lab 且端口 4185', () => {
   assert.equal(LAB_SUITE[0].id, 'ruochu-lab');
   assert.equal(LAB_SUITE[0].port, 4185);
-  assert.equal(LAB_SUITE.length, 7);
+  assert.equal(LAB_SUITE.length, 9);
 });
 
 test('buildLabUrl 生成去 DSP 拖零极点的本地地址', () => {
