@@ -35,6 +35,14 @@ import {
   decodeFec,
 } from './fec.js';
 
+import {
+  FROM_LABELS,
+  buildLabUrl,
+  mountSuiteSwitcher,
+  parseLabHandoff,
+  showHandoffBanner,
+} from './suite.js';
+
 // ==================== 全局实验状态 ====================
 const state = {
   tab: 'modem', // 'modem' | 'filter'
@@ -561,8 +569,52 @@ function initUi() {
   bindSlider('sl-f-noise', 'val-f-noise', (v) => v.toFixed(2), (v) => { state.filter.noiseAmp = v; });
 
   $('btn-mic').addEventListener('click', toggleMicrophone);
+  $('btn-to-dsp')?.addEventListener('click', () => {
+    window.location.href = buildLabUrl('ruochu-dsp', {
+      from: 'lab',
+      fc: state.filter.fc1,
+      type: state.filter.mode === 'bandstop' ? 'bandpass' : state.filter.mode,
+      label: '通信基带滤波器',
+    });
+  });
 
   window.addEventListener('resize', () => renderOnceIfPaused());
+}
+
+function switchToFilterTab() {
+  state.tab = 'filter';
+  $('tab-filter').classList.add('active');
+  $('tab-modem').classList.remove('active');
+  $('bench-filter').hidden = false;
+  $('bench-modem').hidden = true;
+  $('btn-export').textContent = state.filter.arch === 'fir' ? '导出 Verilog 抽头' : '导出 IIR 系数';
+}
+
+function applyHandoff() {
+  const handoff = parseLabHandoff(window.location.search, state.filter.fs);
+  if (!handoff || handoff.tab !== 'filter') return;
+  state.filter.arch = 'fir';
+  state.filter.mode = handoff.type;
+  state.filter.fc1 = handoff.fc;
+  state.filter.firOrder = handoff.firOrder;
+  state.filter.quantBits = 16;
+  switchToFilterTab();
+  syncChipGroup('f-arch-btns', 'arch', 'fir');
+  syncChipGroup('f-mode-btns', 'mode', handoff.type);
+  syncChipGroup('f-quant-btns', 'qbits', '16');
+  $('fir-only-controls').hidden = false;
+  $('iir-only-controls').hidden = true;
+  $('fc2-row').hidden = !(handoff.type === 'bandpass' || handoff.type === 'bandstop');
+  $('sl-fc1').value = String(handoff.fc);
+  $('val-fc1').textContent = `${handoff.fc} Hz`;
+  $('sl-fir-order').value = String(handoff.firOrder);
+  $('val-fir-order').textContent = `${handoff.firOrder} 阶`;
+  const src = FROM_LABELS.dsp;
+  const fcNote = Number.isFinite(handoff.originalFc) && Math.abs(handoff.originalFc - handoff.fc) >= 0.5
+    ? `原 fc = ${handoff.originalFc} Hz，已钳位为 ${handoff.fc} Hz`
+    : `fc = ${handoff.fc} Hz`;
+  showHandoffBanner(`🔗 已从 ${src} 导入：${handoff.label || handoff.type} ${fcNote}，${handoff.taps} 抽头，已打开 Q15 定点对比`);
+  stepFilterSimulation();
 }
 
 // 控制刷新频率约 15 帧/秒，既保证示波器实时跳动，又让核显和手机省电不发烫
@@ -577,5 +629,7 @@ function loop(ts) {
 }
 
 initUi();
-stepModemSimulation();
+mountSuiteSwitcher(document.querySelector('.top-actions'), 'ruochu-lab');
+applyHandoff();
+if (state.tab === 'modem') stepModemSimulation();
 requestAnimationFrame(loop);

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/dsp.test.mjs test/fec.test.mjs",
-    "preview": "node serve.mjs"
+    "test": "node --test",
+    "build": "node ../ruochu-cfd/node_modules/vite/bin/vite.js build --base ./",
+    "preview": "node ../ruochu-cfd/node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4178 --strictPort"
   }
 }
